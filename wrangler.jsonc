@@ -1,0 +1,10 @@
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "cedrikewers-com",
+  "compatibility_date": "2026-12-01",
+  "assets": {
+    "directory": "./dist",
+    // Client-side routing: serve index.html for unknown paths.
+    "not_found_handling": "single-page-application"
+  }
+}

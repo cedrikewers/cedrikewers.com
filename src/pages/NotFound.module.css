@@ -1,0 +1,34 @@
+.notFound {
+  min-height: 100%;
+  display: grid;
+  place-content: center;
+  justify-items: center;
+  gap: 12px;
+  padding: 32px 16px;
+  text-align: center;
+}
+
+.title {
+  font-size: 2rem;
+}
+
+.accent {
+  font-family: var(--font-dot);
+  font-weight: 700;
+  font-size: 1.05rem;
+  letter-spacing: 0.08em;
+}
+
+.back {
+  font-family: var(--font-mono);
+  font-size: 0.95rem;
+  text-decoration: none;
+  border: 1px solid var(--border);
+  padding: 8px 14px;
+  margin-top: 8px;
+}
+
+.back:hover {
+  background: var(--fg);
+  color: var(--bg);
+}
