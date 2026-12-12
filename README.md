@@ -19,4 +19,6 @@ npm run preview  # preview the production build
 
 ## Deployment
 
-Pushes to `main` trigger a Cloudflare Workers Build (`npm run build`, then `npx wrangler deploy`). Configuration lives in `wrangler.jsonc`; the Worker is `cedrikewers-com`, served at https://cedrikewers.com.
+Pushes to `main` trigger a Cloudflare Workers Build (`npm run build`, then `npx wrangler deploy`). Configuration lives in `wrangler.jsonc`; the Worker is `cedrikewers-com`, served at https://home.cedrikewers.com and https://www.cedrikewers.com.
+
+The apex `cedrikewers.com` points at a home server (nginx) and is intentionally not managed by this project. The `tres` nav link points to the app hosted there.

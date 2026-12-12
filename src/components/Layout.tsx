@@ -3,8 +3,10 @@ import { Link, NavLink, Outlet, useLocation } from "react-router-dom";
 import { useTheme } from "../theme.ts";
 import styles from "./Layout.module.css";
 
-const navItems = [
-  { to: "/tres", label: "tres" },
+type NavItem = { label: string; to?: string; href?: string };
+
+const navItems: NavItem[] = [
+  { href: "https://cedrikewers.com/tres", label: "tres" },
   { to: "/projects", label: "projects" },
 ];
 
@@ -56,17 +58,23 @@ export default function Layout() {
           </button>
         </div>
         <nav className={styles.nav} aria-label="main">
-          {navItems.map((item) => (
-            <NavLink
-              key={item.to}
-              to={item.to}
-              className={({ isActive }) =>
-                `${styles.navLink} ${isActive ? styles.active : ""}`
-              }
-            >
-              {item.label}
-            </NavLink>
-          ))}
+          {navItems.map((item) =>
+            item.href ? (
+              <a key={item.label} href={item.href} className={styles.navLink}>
+                {item.label}
+              </a>
+            ) : (
+              <NavLink
+                key={item.label}
+                to={item.to ?? "/"}
+                className={({ isActive }) =>
+                  `${styles.navLink} ${isActive ? styles.active : ""}`
+                }
+              >
+                {item.label}
+              </NavLink>
+            ),
+          )}
         </nav>
         <div className={styles.sidebarFoot}>
           <button type="button" className={styles.loginBtn} title="coming soon">

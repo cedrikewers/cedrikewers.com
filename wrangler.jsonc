@@ -6,5 +6,9 @@
     "directory": "./dist",
     // Client-side routing: serve index.html for unknown paths.
     "not_found_handling": "single-page-application"
-  }
+  },
+  "routes": [
+    { "pattern": "home.cedrikewers.com", "custom_domain": true },
+    { "pattern": "www.cedrikewers.com", "custom_domain": true }
+  ]
 }
