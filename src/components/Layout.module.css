@@ -170,6 +170,8 @@
   gap: 8px;
   border: 1px solid var(--border);
   padding: 6px 10px;
+  text-decoration: none;
+  min-width: 0;
 }
 
 .userIcon {
@@ -182,6 +184,10 @@
   font-weight: 700;
   font-size: 0.95rem;
   letter-spacing: 0.06em;
+  max-width: 180px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .menuBtn {
@@ -245,6 +251,10 @@
 
   .menuBtn {
     display: inline-flex;
+  }
+
+  .userName {
+    max-width: 110px;
   }
 
   .nav {

@@ -1,0 +1,1 @@
+{"$schema": "node_modules/wrangler/config-schema.json", "name": "cedrikewers-mailer", "main": "src/index.ts", "compatibility_date": "2026-12-01", "workers_dev": true, "vars": {"MAIL_FROM_NAME": "cedrikewers.com"}, "observability": {"enabled": true}}

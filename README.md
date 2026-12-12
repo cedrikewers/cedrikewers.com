@@ -1,24 +1,49 @@
 # cedrikewers.com
 
-Personal site and project showcase. Fully static SPA built with React, TypeScript and Vite, styled with CSS modules. Hosted on Cloudflare Workers (static assets) with GitHub-based deployments via Workers Builds.
+Personal site and project showcase, plus central identity services. Monorepo deployed as three independent Cloudflare Workers via Workers Builds (GitHub, push to `main`).
 
-## Development
+| Path | Worker | URL |
+| --- | --- | --- |
+| `/` (root) | `cedrikewers-com` | https://www.cedrikewers.com |
+| `services/auth` | `cedrikewers-auth` | https://auth.cedrikewers.com |
+| `services/mailer` | `cedrikewers-mailer` | workers.dev (private RPC + key-auth HTTP) |
+
+Each service has its own `package.json`, lockfile and `wrangler.jsonc`, and its own Builds connection with path filters — a push only rebuilds what changed. The apex `cedrikewers.com` points at a home server (nginx) and is intentionally not managed here.
+
+## Site
+
+React + TypeScript + Vite, CSS modules.
 
 ```sh
 npm install
 npm run dev      # local dev server
 npm run build    # type-check + production build into dist/
-npm run preview  # preview the production build
 ```
-
-## Editing content
 
 - Projects: `src/data/projects.ts`
 - Profile photo: drop an image into `public/` and set `PROFILE_PHOTO` in `src/pages/Home.tsx`
 - Theme colors and fonts: `src/global.css`
+- Login/user area: `src/auth.ts` (talks to the auth service)
+
+## Auth service
+
+Central account for all apps (Cloudflare and home server). Passkeys (WebAuthn) + email magic links — no passwords. D1 database `cedrikewers-auth`.
+
+- Access tokens: Ed25519-signed JWTs, ~10 min TTL. Apps verify offline via `https://auth.cedrikewers.com/.well-known/jwks.json` — no DB call per request.
+- Sessions: rotating refresh tokens (hashed in D1, 30 days), reuse detection revokes the token family. Logout/ban takes effect within the access-token TTL.
+- SSO: HttpOnly `cew_refresh` cookie on `.cedrikewers.com` — shared by every subdomain and the apex home apps.
+- Endpoints: `/api/magic`, `/api/passkey/*`, `/api/refresh`, `/api/logout`, `/api/me`, `/verify` (nginx `auth_request`), `/authorize` + `/token` (OIDC-lite code flow for apps on other domains), `/account` (hosted management page).
+- Secrets (`wrangler secret put` in `services/auth`): `AUTH_SECRET` (HMAC), `AUTH_JWK` (Ed25519 private JWK).
+- Schema changes: add a file in `services/auth/migrations/`, then run `npm run migrate` there (CI deploys do not run migrations).
+
+## Mailer service
+
+Sends mail through Proton SMTP submission (`smtp.protonmail.ch:587`, STARTTLS) as `noreply@ewers.dev`.
+
+- Cloudflare apps: service binding `MAILER` → `env.MAILER.send({ to, subject, html, text })` (private RPC, no public exposure).
+- Other apps: `POST https://cedrikewers-mailer.cedrik-ewers.workers.dev/send` with `Authorization: Bearer <MAILER_API_KEY>`.
+- Secrets (`wrangler secret put` in `services/mailer`): `SMTP_USER`, `SMTP_PASS` (Proton SMTP token), `MAILER_API_KEY`.
 
 ## Deployment
 
-Pushes to `main` trigger a Cloudflare Workers Build (`npm run build`, then `npx wrangler deploy`). Configuration lives in `wrangler.jsonc`; the Worker is `cedrikewers-com`, served at https://www.cedrikewers.com.
-
-The apex `cedrikewers.com` points at a home server (nginx) and is intentionally not managed by this project. The `tres` nav link points to the app hosted there.
+Pushes to `main` trigger per-service Workers Builds (`npm run build`, then `npx wrangler deploy`). Local deploys/migrations/secrets use `wrangler` with a `CLOUDFLARE_API_TOKEN` (Workers Scripts Write + D1 Write).

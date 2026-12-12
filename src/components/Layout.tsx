@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import { Link, NavLink, Outlet, useLocation } from "react-router-dom";
+import { accountUrl, loginUrl, logout, refreshSession, type AuthUser } from "../auth.ts";
 import { useTheme } from "../theme.ts";
 import styles from "./Layout.module.css";
 
@@ -13,8 +14,20 @@ const navItems: NavItem[] = [
 export default function Layout() {
   const [collapsed, setCollapsed] = useState(false);
   const [menuOpen, setMenuOpen] = useState(false);
+  const [user, setUser] = useState<AuthUser | null>(null);
   const { theme, toggle } = useTheme();
   const location = useLocation();
+
+  // Pick up the central auth session (shared .cedrikewers.com cookie).
+  useEffect(() => {
+    let alive = true;
+    refreshSession().then((u) => {
+      if (alive) setUser(u);
+    });
+    return () => {
+      alive = false;
+    };
+  }, []);
 
   // Close the mobile menu on navigation.
   useEffect(() => {
@@ -77,8 +90,18 @@ export default function Layout() {
           )}
         </nav>
         <div className={styles.sidebarFoot}>
-          <button type="button" className={styles.loginBtn} title="coming soon">
-            log in
+          <button
+            type="button"
+            className={styles.loginBtn}
+            onClick={() => {
+              if (user) {
+                logout().then(() => setUser(null));
+              } else {
+                window.location.href = loginUrl();
+              }
+            }}
+          >
+            {user ? "log out" : "log in"}
           </button>
         </div>
       </aside>
@@ -108,12 +131,21 @@ export default function Layout() {
             >
               {theme === "dark" ? "light" : "dark"}
             </button>
-            <div className={styles.userArea} title="user area — coming soon">
-              <span className={styles.userIcon} aria-hidden="true">
-                ▣
-              </span>
-              <span className={styles.userName}>guest</span>
-            </div>
+            {user ? (
+              <a className={styles.userArea} href={accountUrl()} title="manage account">
+                <span className={styles.userIcon} aria-hidden="true">
+                  ▣
+                </span>
+                <span className={styles.userName}>{user.email}</span>
+              </a>
+            ) : (
+              <div className={styles.userArea} title="not signed in">
+                <span className={styles.userIcon} aria-hidden="true">
+                  ▣
+                </span>
+                <span className={styles.userName}>guest</span>
+              </div>
+            )}
             <button
               type="button"
               className={styles.menuBtn}
