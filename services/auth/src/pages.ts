@@ -15,6 +15,8 @@ h2 { font-family:var(--mono); font-size:1rem; margin:24px 0 12px; }
 button { font-family:var(--mono); font-size:.95rem; color:var(--fg); background:none;
   border:1px solid var(--border); padding:12px 16px; cursor:pointer; width:100%; }
 button:hover { background:var(--fg); color:var(--bg); }
+button:disabled { opacity:.55; cursor:default; }
+button:disabled:hover { background:none; color:var(--fg); }
 button.small { width:auto; padding:6px 10px; font-size:.8rem; }
 input { width:100%; background:var(--bg); color:var(--fg); border:1px solid var(--border);
   padding:12px; font-family:var(--mono); font-size:.95rem; margin-bottom:12px; }
@@ -73,11 +75,24 @@ export function loginPage(redirectUri: string): string {
 <script>
 var REDIRECT = ${JSON.stringify(redirectUri)};
 ${B64}
+var magicBtn = document.querySelector('#magic-form button[type="submit"]');
 document.getElementById('magic-form').addEventListener('submit', async function(e){
   e.preventDefault();
+  if (magicBtn.disabled) return;
   var email = document.getElementById('email').value.trim();
-  try { await api('/api/magic', { email: email, redirect_uri: REDIRECT }); msg('Check your inbox — the link expires in 15 minutes.'); }
-  catch(err){ msg(err.message); }
+  magicBtn.disabled = true;
+  magicBtn.textContent = 'sending…';
+  msg('');
+  try {
+    await api('/api/magic', { email: email, redirect_uri: REDIRECT });
+    magicBtn.textContent = 'link sent ✓';
+    msg('Check your inbox — a sign-in link was sent to ' + email + '. It expires in 15 minutes.');
+    setTimeout(function(){ magicBtn.disabled = false; magicBtn.textContent = 'send again'; }, 30000);
+  } catch(err){
+    magicBtn.disabled = false;
+    magicBtn.textContent = 'send sign-in link';
+    msg(err.message);
+  }
 });
 document.getElementById('passkey').addEventListener('click', async function(){
   try {
