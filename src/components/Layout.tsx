@@ -11,6 +11,26 @@ const navItems: NavItem[] = [
   { to: "/projects", label: "projects" },
 ];
 
+function UserChip({ user, className }: { user: AuthUser | null; className: string }) {
+  const inner = (
+    <>
+      <span className={styles.userIcon} aria-hidden="true">
+        ▣
+      </span>
+      <span className={styles.userName}>{user ? user.email : "guest"}</span>
+    </>
+  );
+  return user ? (
+    <a className={className} href={accountUrl()} title="manage account">
+      {inner}
+    </a>
+  ) : (
+    <div className={className} title="not signed in">
+      {inner}
+    </div>
+  );
+}
+
 export default function Layout() {
   const [collapsed, setCollapsed] = useState(false);
   const [menuOpen, setMenuOpen] = useState(false);
@@ -90,6 +110,7 @@ export default function Layout() {
           )}
         </nav>
         <div className={styles.sidebarFoot}>
+          <UserChip user={user} className={styles.menuUser} />
           <button
             type="button"
             className={styles.loginBtn}
@@ -131,21 +152,7 @@ export default function Layout() {
             >
               {theme === "dark" ? "light" : "dark"}
             </button>
-            {user ? (
-              <a className={styles.userArea} href={accountUrl()} title="manage account">
-                <span className={styles.userIcon} aria-hidden="true">
-                  ▣
-                </span>
-                <span className={styles.userName}>{user.email}</span>
-              </a>
-            ) : (
-              <div className={styles.userArea} title="not signed in">
-                <span className={styles.userIcon} aria-hidden="true">
-                  ▣
-                </span>
-                <span className={styles.userName}>guest</span>
-              </div>
-            )}
+            <UserChip user={user} className={styles.userArea} />
             <button
               type="button"
               className={styles.menuBtn}
