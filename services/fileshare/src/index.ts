@@ -32,8 +32,11 @@ function sanitizeName(raw: string): string | null {
 
 async function requireAuth(env: Env, req: Request): Promise<Claims | null> {
   const h = req.headers.get("authorization");
-  if (!h?.startsWith("Bearer ")) return null;
-  return verifyToken(env, h.slice(7).trim());
+  if (h?.startsWith("Bearer ")) return verifyToken(env, h.slice(7).trim());
+  // Same-origin browser calls carry the HttpOnly JWT cookie set by the auth service.
+  const m = (req.headers.get("cookie") ?? "").match(/(?:^|;\s*)cew_token=([^;]*)/);
+  if (m) return verifyToken(env, m[1]);
+  return null;
 }
 
 async function listAll(env: Env): Promise<R2Object[]> {

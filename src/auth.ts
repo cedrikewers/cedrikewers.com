@@ -1,44 +1,52 @@
 const AUTH_ORIGIN = "https://auth.cedrikewers.com";
 
 export interface AuthUser {
-  id: string;
   email: string;
   email_verified: boolean;
 }
 
-let accessToken: string | null = null;
-let pending: Promise<AuthUser | null> | null = null;
-
-/** In-memory access token for future API calls (never persisted). */
-export function getAccessToken(): string | null {
-  return accessToken;
+/**
+ * Display-only hint cookie set by the auth service. Readable and spoofable —
+ * never used for authorization; enforcement happens server-side via the
+ * HttpOnly cew_token JWT cookie.
+ */
+export function readUserCookie(): AuthUser | null {
+  const m = document.cookie.match(/(?:^|;\s*)cew_user=([^;]*)/);
+  if (!m) return null;
+  try {
+    const b64 = m[1].replace(/-/g, "+").replace(/_/g, "/");
+    const data = JSON.parse(atob(b64)) as AuthUser;
+    return typeof data.email === "string" && data.email ? data : null;
+  } catch {
+    return null;
+  }
 }
 
-/** Exchange the shared .cedrikewers.com session cookie for an access token. */
+let refreshing: Promise<AuthUser | null> | null = null;
+
+/**
+ * Silent renewal via the HttpOnly refresh cookie. Only needed when the JWT
+ * cookie has expired (~weekly); normal page loads make no auth requests.
+ */
 export function refreshSession(): Promise<AuthUser | null> {
-  if (!pending) {
-    pending = (async () => {
+  if (!refreshing) {
+    refreshing = (async () => {
       try {
         const res = await fetch(`${AUTH_ORIGIN}/api/refresh`, {
           method: "POST",
           credentials: "include",
         });
-        if (!res.ok) {
-          accessToken = null;
-          return null;
-        }
-        const data = (await res.json()) as { access_token: string; user: AuthUser };
-        accessToken = data.access_token;
+        if (!res.ok) return null;
+        const data = (await res.json()) as { user: AuthUser };
         return data.user;
       } catch {
-        accessToken = null;
         return null;
       } finally {
-        pending = null;
+        refreshing = null;
       }
     })();
   }
-  return pending;
+  return refreshing;
 }
 
 export function loginUrl(returnPath = "/"): string {
@@ -53,7 +61,6 @@ export async function logout(): Promise<void> {
   try {
     await fetch(`${AUTH_ORIGIN}/api/logout`, { method: "POST", credentials: "include" });
   } catch {
-    // best effort; cookie clearing happens server-side
+    // best effort; cookies are cleared server-side
   }
-  accessToken = null;
 }

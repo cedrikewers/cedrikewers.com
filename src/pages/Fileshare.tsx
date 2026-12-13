@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { loginUrl, refreshSession, type AuthUser } from "../auth";
+import { loginUrl, readUserCookie, type AuthUser } from "../auth";
 import {
   deleteFile,
   fileUrl,
@@ -12,7 +12,7 @@ import {
 import styles from "./Fileshare.module.css";
 
 export default function Fileshare() {
-  const [user, setUser] = useState<AuthUser | null>(null);
+  const [user] = useState<AuthUser | null>(() => readUserCookie());
   const [files, setFiles] = useState<FileEntry[]>([]);
   const [used, setUsed] = useState(0);
   const [cap, setCap] = useState(2 * 1024 ** 3);
@@ -34,7 +34,6 @@ export default function Fileshare() {
   }, []);
 
   useEffect(() => {
-    refreshSession().then(setUser);
     load();
   }, [load]);
 

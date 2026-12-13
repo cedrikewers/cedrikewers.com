@@ -3,13 +3,14 @@ import { bearer, jwks, verifyAccessToken } from "./jwt";
 import { magicLoginEmail, sendMail, verifyEmail } from "./mail";
 import { accountPage, loginPage, messagePage } from "./pages";
 import {
-  clearRefreshCookie,
+  clearSessionCookies,
   createSession,
   REFRESH_COOKIE,
-  refreshCookie,
   revokeSessionByToken,
   rotateSession,
+  sessionCookies,
   sessionFromCookie,
+  TOKEN_COOKIE,
   type SessionUser,
 } from "./session";
 import {
@@ -47,6 +48,11 @@ function html(body: string, status = 200, headers: Record<string, string> = {}):
 
 function redirect(location: string, headers: Record<string, string> = {}): Response {
   return new Response(null, { status: 302, headers: { location, "cache-control": "no-store", ...headers } });
+}
+
+function withCookies(res: Response, cookies: string[]): Response {
+  for (const c of cookies) res.headers.append("set-cookie", c);
+  return res;
 }
 
 function allowedOrigin(env: Env, req: Request): string | null {
@@ -113,11 +119,11 @@ async function requireUser(
   env: Env,
   req: Request,
 ): Promise<{ id: string; email: string; email_verified: boolean } | null> {
-  const token = bearer(req);
+  const token = bearer(req) ?? parseCookies(req)[TOKEN_COOKIE];
   if (token) {
     const claims = await verifyAccessToken(env, token);
     if (claims) return { id: claims.sub, email: claims.email, email_verified: claims.email_verified };
-    return null;
+    if (bearer(req)) return null;
   }
   const ctx = await sessionFromCookie(env, req);
   if (!ctx) return null;
@@ -176,7 +182,7 @@ export default {
 
       // ---- token verification for apps / nginx auth_request (signature only, no DB) ----
       if (method === "GET" && path === "/verify") {
-        const token = bearer(req) ?? url.searchParams.get("access_token");
+        const token = bearer(req) ?? url.searchParams.get("access_token") ?? parseCookies(req)[TOKEN_COOKIE];
         const claims = token ? await verifyAccessToken(env, token) : null;
         if (!claims) return respond(json({ error: "invalid token" }, 401, cors(env, req)));
         return respond(
@@ -223,7 +229,7 @@ export default {
         const session = await createSession(env, req, user);
         const target = (await safeRedirect(env, row.redirect_uri)) ?? env.SITE_URL + "/";
         return respond(
-          redirect(target, { "set-cookie": refreshCookie(session.refreshToken, 30 * 86400) }),
+          withCookies(redirect(target), sessionCookies(env, session.accessToken, session.refreshToken, user)),
         );
       }
 
@@ -275,21 +281,23 @@ export default {
         if (!token) return respond(json({ error: "no session" }, 401, cors(env, req)));
         const result = await rotateSession(env, req, token);
         if (!result.ok) {
-          return respond(json({ error: result.error }, result.status, { ...cors(env, req), "set-cookie": clearRefreshCookie() }));
+          const res = json({ error: result.error }, result.status, cors(env, req));
+          // Grace-period race (parallel tabs): leave cookies alone so a retry can succeed.
+          return respond(result.grace ? res : withCookies(res, clearSessionCookies()));
         }
         return respond(
-          json(
-            {
-              access_token: result.accessToken,
-              token_type: "Bearer",
-              expires_in: result.expiresIn,
-              user: { id: result.user.id, email: result.user.email, email_verified: Boolean(result.user.email_verified) },
-            },
-            200,
-            {
-              ...cors(env, req),
-              "set-cookie": refreshCookie(result.refreshToken, parseInt(env.REFRESH_TTL_DAYS || "30", 10) * 86400),
-            },
+          withCookies(
+            json(
+              {
+                access_token: result.accessToken,
+                token_type: "Bearer",
+                expires_in: result.expiresIn,
+                user: { id: result.user.id, email: result.user.email, email_verified: Boolean(result.user.email_verified) },
+              },
+              200,
+              cors(env, req),
+            ),
+            sessionCookies(env, result.accessToken, result.refreshToken, result.user),
           ),
         );
       }
@@ -297,10 +305,10 @@ export default {
         const body = await readBody<{ refresh_token?: string }>(req);
         const token = parseCookies(req)[REFRESH_COOKIE] ?? body?.refresh_token;
         if (token) await revokeSessionByToken(env, token);
-        return respond(json({ ok: true }, 200, { ...cors(env, req), "set-cookie": clearRefreshCookie() }));
+        return respond(withCookies(json({ ok: true }, 200, cors(env, req)), clearSessionCookies()));
       }
       if (method === "GET" && path === "/api/me") {
-        const token = bearer(req);
+        const token = bearer(req) ?? parseCookies(req)[TOKEN_COOKIE];
         const claims = token ? await verifyAccessToken(env, token) : null;
         if (!claims) return respond(json({ error: "unauthorized" }, 401, cors(env, req)));
         return respond(
@@ -389,16 +397,15 @@ export default {
           const session = await createSession(env, req, user);
           const target = await safeRedirect(env, body.redirect_uri);
           return respond(
-            json(
-              {
+            withCookies(
+              json({
                 ok: true,
                 redirect: target,
                 access_token: session.accessToken,
                 expires_in: session.expiresIn,
                 user: { id: user.id, email: user.email },
-              },
-              200,
-              { "set-cookie": refreshCookie(session.refreshToken, parseInt(env.REFRESH_TTL_DAYS || "30", 10) * 86400) },
+              }),
+              sessionCookies(env, session.accessToken, session.refreshToken, user),
             ),
           );
         } catch (e) {

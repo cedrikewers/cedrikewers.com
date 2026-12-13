@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { Link, NavLink, Outlet, useLocation } from "react-router-dom";
-import { accountUrl, loginUrl, logout, refreshSession, type AuthUser } from "../auth.ts";
+import { accountUrl, loginUrl, logout, readUserCookie, type AuthUser } from "../auth.ts";
 import { useTheme } from "../theme.ts";
 import styles from "./Layout.module.css";
 
@@ -35,20 +35,10 @@ function UserChip({ user, className }: { user: AuthUser | null; className: strin
 export default function Layout() {
   const [collapsed, setCollapsed] = useState(false);
   const [menuOpen, setMenuOpen] = useState(false);
-  const [user, setUser] = useState<AuthUser | null>(null);
+  // Instant, zero-network sign-in state from the display-hint cookie.
+  const [user, setUser] = useState<AuthUser | null>(() => readUserCookie());
   const { theme, toggle } = useTheme();
   const location = useLocation();
-
-  // Pick up the central auth session (shared .cedrikewers.com cookie).
-  useEffect(() => {
-    let alive = true;
-    refreshSession().then((u) => {
-      if (alive) setUser(u);
-    });
-    return () => {
-      alive = false;
-    };
-  }, []);
 
   // Close the mobile menu on navigation.
   useEffect(() => {

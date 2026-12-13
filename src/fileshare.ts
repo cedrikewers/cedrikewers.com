@@ -1,4 +1,4 @@
-import { getAccessToken, refreshSession } from "./auth";
+import { refreshSession } from "./auth";
 
 const API = "/fileshare/api";
 
@@ -16,19 +16,6 @@ export interface FileList {
   capBytes: number;
 }
 
-async function token(): Promise<string | null> {
-  let t = getAccessToken();
-  if (!t) {
-    await refreshSession();
-    t = getAccessToken();
-  }
-  return t;
-}
-
-function authHeaders(t: string | null): Record<string, string> {
-  return t ? { authorization: `Bearer ${t}` } : {};
-}
-
 async function errorFrom(res: Response): Promise<string> {
   try {
     const data = (await res.json()) as { error?: string };
@@ -39,34 +26,33 @@ async function errorFrom(res: Response): Promise<string> {
   return `request failed (${res.status})`;
 }
 
+/** Same-origin fetch: the cew_token cookie flows automatically; renew once on 401. */
+async function apiFetch(path: string, init?: RequestInit): Promise<Response> {
+  let res = await fetch(`${API}${path}`, init);
+  if (res.status === 401) {
+    const user = await refreshSession();
+    if (user) res = await fetch(`${API}${path}`, init);
+  }
+  return res;
+}
+
 export async function listFiles(): Promise<FileList> {
-  const t = await token();
-  const res = await fetch(`${API}/files`, { headers: authHeaders(t) });
+  const res = await apiFetch("/files");
   if (!res.ok) throw new Error(await errorFrom(res));
   return (await res.json()) as FileList;
 }
 
 export async function deleteFile(name: string): Promise<void> {
-  const path = `${API}/files/${encodeURIComponent(name)}`;
-  let t = await token();
-  let res = await fetch(path, { method: "DELETE", headers: authHeaders(t) });
-  if (res.status === 401) {
-    await refreshSession();
-    t = getAccessToken();
-    res = await fetch(path, { method: "DELETE", headers: authHeaders(t) });
-  }
+  const res = await apiFetch(`/files/${encodeURIComponent(name)}`, { method: "DELETE" });
   if (!res.ok) throw new Error(await errorFrom(res));
 }
 
-/** Upload via XHR for progress events; retries once on token expiry. */
+/** Upload via XHR for progress events; renews the session once on 401. */
 export async function uploadFile(file: File, onProgress: (pct: number) => void): Promise<string> {
-  const t = await token();
-  if (!t) throw new Error("not signed in");
-  const send = (tok: string) =>
+  const send = () =>
     new Promise<string>((resolve, reject) => {
       const xhr = new XMLHttpRequest();
       xhr.open("POST", `${API}/files?name=${encodeURIComponent(file.name)}`);
-      xhr.setRequestHeader("authorization", `Bearer ${tok}`);
       xhr.upload.onprogress = (e) => {
         if (e.lengthComputable) onProgress(Math.round((e.loaded / e.total) * 100));
       };
@@ -93,12 +79,11 @@ export async function uploadFile(file: File, onProgress: (pct: number) => void):
       xhr.send(file);
     });
   try {
-    return await send(t);
+    return await send();
   } catch (e) {
     if (e instanceof Error && e.message === "unauthorized") {
-      await refreshSession();
-      const t2 = getAccessToken();
-      if (t2) return send(t2);
+      const user = await refreshSession();
+      if (user) return send();
     }
     throw e;
   }

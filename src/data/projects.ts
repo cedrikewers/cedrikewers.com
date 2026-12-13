@@ -24,6 +24,6 @@ export const projects: Project[] = [
     title: "Tres",
     description: "Uno i built in PHP very badly during summer break back in school",
     tags: ["game"],
-    url: "https://edrikewers.com/tres"
+    url: "https://cedrikewers.com/tres"
   }
 ];

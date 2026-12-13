@@ -1,7 +1,9 @@
 import { signAccessToken } from "./jwt";
-import { clientIp, inDays, isExpired, nowISO, parseCookies, randomToken, sha256hex } from "./util";
+import { b64url, clientIp, inDays, isExpired, nowISO, parseCookies, randomToken, sha256hex } from "./util";
 
 export const REFRESH_COOKIE = "cew_refresh";
+export const TOKEN_COOKIE = "cew_token";
+export const USER_COOKIE = "cew_user";
 /** Grace window so parallel refreshes (multiple tabs) don't trigger reuse detection. */
 const REUSE_GRACE_S = 10;
 
@@ -63,9 +65,37 @@ export function clearRefreshCookie(): string {
   return refreshCookie("", 0);
 }
 
+/** HttpOnly JWT cookie: sent automatically to all *.cedrikewers.com apps, unreadable to JS. */
+export function tokenCookie(jwt: string, maxAgeS: number): string {
+  return `${TOKEN_COOKIE}=${jwt}; Domain=.cedrikewers.com; Path=/; HttpOnly; Secure; SameSite=Lax; Max-Age=${maxAgeS}`;
+}
+
+/** Readable display-only hint (email) for the UI. Never used for authorization. */
+export function userCookie(user: { email: string; email_verified: number | boolean }, maxAgeS: number): string {
+  const payload = b64url(
+    new TextEncoder().encode(JSON.stringify({ email: user.email, email_verified: Boolean(user.email_verified) })),
+  );
+  return `${USER_COOKIE}=${payload}; Domain=.cedrikewers.com; Path=/; Secure; SameSite=Lax; Max-Age=${maxAgeS}`;
+}
+
+export function sessionCookies(
+  env: Env,
+  accessToken: string,
+  refreshToken: string,
+  user: { email: string; email_verified: number | boolean },
+): string[] {
+  const accessTtl = parseInt(env.ACCESS_TTL || "604800", 10);
+  const refreshTtl = parseInt(env.REFRESH_TTL_DAYS || "30", 10) * 86400;
+  return [tokenCookie(accessToken, accessTtl), userCookie(user, refreshTtl), refreshCookie(refreshToken, refreshTtl)];
+}
+
+export function clearSessionCookies(): string[] {
+  return [tokenCookie("", 0), userCookie({ email: "", email_verified: false }, 0), refreshCookie("", 0)];
+}
+
 export type RotateResult =
   | { ok: true; accessToken: string; refreshToken: string; sessionId: string; expiresIn: number; user: SessionUser }
-  | { ok: false; status: number; error: string };
+  | { ok: false; status: number; error: string; grace?: boolean };
 
 /** Rotate a refresh token. Reuse of a revoked token (past the grace window) revokes the whole family. */
 export async function rotateSession(env: Env, req: Request, refreshToken: string): Promise<RotateResult> {
@@ -78,8 +108,10 @@ export async function rotateSession(env: Env, req: Request, refreshToken: string
       await env.DB.prepare("UPDATE sessions SET revoked_at = ? WHERE family_id = ? AND revoked_at IS NULL")
         .bind(nowISO(), row.family_id)
         .run();
+      return { ok: false, status: 401, error: "refresh token revoked" };
     }
-    return { ok: false, status: 401, error: "refresh token revoked" };
+    // Likely a parallel-tab race: don't revoke the family, don't clear cookies.
+    return { ok: false, status: 401, error: "refresh token rotated, retry", grace: true };
   }
   if (isExpired(row.expires_at)) return { ok: false, status: 401, error: "session expired" };
   const user = await env.DB.prepare("SELECT id, email, email_verified, disabled FROM users WHERE id = ?")

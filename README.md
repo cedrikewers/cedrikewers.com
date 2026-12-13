@@ -30,9 +30,10 @@ npm run build    # type-check + production build into dist/
 
 Central account for all apps (Cloudflare and home server). Passkeys (WebAuthn) + email magic links — no passwords. D1 database `cedrikewers-auth`.
 
-- Access tokens: Ed25519-signed JWTs, ~10 min TTL. Apps verify offline via `https://auth.cedrikewers.com/.well-known/jwks.json` — no DB call per request.
-- Sessions: rotating refresh tokens (hashed in D1, 30 days), reuse detection revokes the token family. Logout/ban takes effect within the access-token TTL.
-- SSO: HttpOnly `cew_refresh` cookie on `.cedrikewers.com` — shared by every subdomain and the apex home apps.
+- Cookies (all `Domain=.cedrikewers.com; Secure; SameSite=Lax`): `cew_token` — HttpOnly Ed25519 JWT, **7 days**, the actual credential; `cew_user` — readable display hint (email), never trusted for authorization; `cew_refresh` — HttpOnly opaque token, **30 days sliding**, stored hashed in D1.
+- Apps verify `cew_token` (cookie or Bearer) offline via `https://auth.cedrikewers.com/.well-known/jwks.json` — no DB call per request. Normal page loads make **zero auth requests**; when the JWT expires, one silent `/api/refresh` rotates the refresh token (reuse detection revokes the family).
+- Trade-off: stateless JWTs cannot be revoked before expiry — logout/ban clears cookies and blocks renewal, but a copied token verifies until `exp` (≤7 days).
+- SSO: the cookies are shared by every subdomain and the apex home apps.
 - Endpoints: `/api/magic`, `/api/passkey/*`, `/api/refresh`, `/api/logout`, `/api/me`, `/verify` (nginx `auth_request`), `/authorize` + `/token` (OIDC-lite code flow for apps on other domains), `/account` (hosted management page).
 - Secrets (`wrangler secret put` in `services/auth`): `AUTH_SECRET` (HMAC), `AUTH_JWK` (Ed25519 private JWK).
 - Schema changes: add a file in `services/auth/migrations/`, then run `npm run migrate` there (CI deploys do not run migrations).
