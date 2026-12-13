@@ -7,6 +7,7 @@ Personal site and project showcase, plus central identity services. Monorepo dep
 | `/` (root) | `cedrikewers-com` | https://www.cedrikewers.com |
 | `services/auth` | `cedrikewers-auth` | https://auth.cedrikewers.com |
 | `services/mailer` | `cedrikewers-mailer` | workers.dev (private RPC + key-auth HTTP) |
+| `services/fileshare` | `cedrikewers-fileshare` | private; API at https://www.cedrikewers.com/fileshare/api/* |
 
 Each service has its own `package.json`, lockfile and `wrangler.jsonc`, and its own Builds connection with path filters — a push only rebuilds what changed. The apex `cedrikewers.com` points at a home server (nginx) and is intentionally not managed here.
 
@@ -43,6 +44,15 @@ Sends mail through Proton SMTP submission (`smtp.protonmail.ch:587`, STARTTLS) a
 - Cloudflare apps: service binding `MAILER` → `env.MAILER.send({ to, subject, html, text })` (private RPC, no public exposure).
 - Other apps: `POST https://cedrikewers-mailer.cedrik-ewers.workers.dev/send` with `Authorization: Bearer <MAILER_API_KEY>`.
 - Secrets (`wrangler secret put` in `services/mailer`): `SMTP_USER`, `SMTP_PASS` (Proton SMTP token), `MAILER_API_KEY`.
+
+## Fileshare service
+
+Free-for-all bucket on R2 (`cedrikewers-fileshare`, WEUR), capped at **2 GB** total, 100 MB per file. Anyone can list/view/download; only signed-in users can upload, and only delete their own files. Original filenames are kept as R2 keys (collisions get ` (n)` before the extension), so the R2 dashboard stays readable.
+
+- UI: site SPA route `/fileshare`; API: same-origin `/fileshare/api/*`, proxied by the site Worker (`worker/index.ts`, `assets.run_worker_first`) to the private fileshare Worker via service binding.
+- Auth: verifies the auth service's Ed25519 access JWTs against cached JWKS — no DB per request. Uploader identity stored in R2 custom metadata.
+- Downloads are served with `Content-Disposition: attachment` (inline only for images/PDF), `nosniff` and CSP `sandbox` — uploaded files can never execute on the site origin.
+- Usage cap is enforced on upload by summing object sizes (soft cap under concurrent uploads).
 
 ## Deployment
 
