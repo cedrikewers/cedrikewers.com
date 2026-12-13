@@ -8,21 +8,22 @@ export interface Project {
 // Edit this list to showcase your projects.
 export const projects: Project[] = [
   {
-    title: "project one",
+    title: "Korea & Japan Trip",
     description:
-      "A short description of what this project does and why it exists. Replace me.",
-    tags: ["placeholder"],
+      "I went on vacation and Qwen4 Max (& a little bit me) build this presentation",
+    tags: ["slides"],
+    url: "http://cedrikewers.com/static/krjpslide"
   },
   {
-    title: "project two",
-    description:
-      "Another project summary. Keep it to a sentence or two so the grid stays tidy.",
-    tags: ["placeholder"],
+    title: "XPlanar Pizza Service",
+    description: "This was a task during the Studium",
+    tags: ["game"],
+    url: "https://xplanar.cedrikewers.com/"
   },
   {
-    title: "project three",
-    description:
-      "Add a url field to make the card link out to a live demo or repository.",
-    tags: ["placeholder"],
-  },
+    title: "Tres",
+    description: "Uno i built in PHP very badly during summer break back in school",
+    tags: ["game"],
+    url: "https://edrikewers.com/tres"
+  }
 ];

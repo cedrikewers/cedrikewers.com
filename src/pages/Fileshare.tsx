@@ -72,7 +72,7 @@ export default function Fileshare() {
     <section className={styles.fs}>
       <header className={styles.head}>
         <h1 className={styles.title}>fileshare</h1>
-        <p className={styles.accent}>// free-for-all bucket · anyone can download</p>
+        <p className={styles.accent}>// public fileshare for anyone to access</p>
       </header>
 
       <div className={styles.usage}>

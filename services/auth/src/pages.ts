@@ -61,8 +61,8 @@ export function loginPage(redirectUri: string): string {
     `
 <main class="box">
   <h1>sign in</h1>
-  <p class="accent">one account · every app</p>
-  <button id="passkey" type="button">sign in with a passkey</button>
+  <p class="accent">i don't do passwords</p>
+  <button id="passkey" type="button">sign in with passkey</button>
   <div class="sep"><span>or</span></div>
   <form id="magic-form">
     <label for="email">email</label>
@@ -70,7 +70,7 @@ export function loginPage(redirectUri: string): string {
     <button type="submit">send sign-in link</button>
   </form>
   <p id="msg" class="msg" role="status"></p>
-  <p class="foot">New here? The link creates your account automatically. Passkeys can be added after signing in.</p>
+  <p class="foot">New here? Enter your email to create a new account.</p>
 </main>
 <script>
 var REDIRECT = ${JSON.stringify(redirectUri)};

@@ -22,7 +22,7 @@ function layout(heading: string, body: string, link: string, cta: string): strin
       </p>
       <p style="font-size:12px;line-height:1.6;color:#333333;margin:0;">If the button does not work, copy this link into your browser:<br>
         <span style="word-break:break-all;">${link}</span></p>
-      <p style="font-size:12px;color:#333333;margin:24px 0 0;">This link expires in 15 minutes and can be used once. If you did not request it, ignore this email.</p>
+      <p style="font-size:12px;color:#333333;margin:24px 0 0;">This link expires in 15 minutes. If you did not request it, ignore this email.</p>
     </div>
   </body>
 </html>`;
@@ -34,11 +34,11 @@ export function verifyEmail(to: string, link: string) {
     subject: "Verify your email — cedrikewers.com",
     html: layout(
       "verify your email",
-      "Welcome! Confirm this address to finish creating your cedrikewers.com account. One account works across all apps on this domain.",
+      "Welcome! Click the link below to confirm this address and finish creating your account for cedrikewers.com",
       link,
       "verify email",
     ),
-    text: `Verify your email for cedrikewers.com\n\nOpen this link (valid 15 minutes, single use):\n${link}\n\nIf you did not request it, ignore this email.`,
+    text: `Verify your email for cedrikewers.com\n\nOpen this link within the next 15 minutes:\n${link}\n\nIf you did not request it, ignore this email.`,
   };
 }
 
@@ -48,10 +48,10 @@ export function magicLoginEmail(to: string, link: string) {
     subject: "Your sign-in link — cedrikewers.com",
     html: layout(
       "sign in",
-      "Use the link below to sign in to your cedrikewers.com account. No password needed.",
+      "Click the link below to sign into cedrikewers.com",
       link,
       "sign in",
     ),
-    text: `Sign in to cedrikewers.com\n\nOpen this link (valid 15 minutes, single use):\n${link}\n\nIf you did not request it, ignore this email.`,
+    text: `Sign in to cedrikewers.com\n\nOpen this link within the next 15 minutes:\n${link}\n\nIf you did not request it, ignore this email.`,
   };
 }
