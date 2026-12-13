@@ -9,6 +9,7 @@ type NavItem = { label: string; to?: string; href?: string };
 const navItems: NavItem[] = [
   { href: "https://cedrikewers.com/tres", label: "tres" },
   { to: "/projects", label: "projects" },
+  { to: "/fileshare", label: "fileshare" },
 ];
 
 function UserChip({ user, className }: { user: AuthUser | null; className: string }) {

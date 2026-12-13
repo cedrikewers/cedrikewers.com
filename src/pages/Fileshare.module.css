@@ -1,0 +1,176 @@
+.fs {
+  padding: 32px 24px 48px;
+  max-width: 1100px;
+  margin: 0 auto;
+}
+
+.head {
+  margin-bottom: 20px;
+}
+
+.title {
+  font-size: 1.8rem;
+}
+
+.accent {
+  font-family: var(--font-dot);
+  font-weight: 700;
+  font-size: 1rem;
+  letter-spacing: 0.08em;
+  margin-top: 8px;
+}
+
+.usage {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin-bottom: 20px;
+}
+
+.usageTrack {
+  flex: 1;
+  height: 14px;
+  border: 1px solid var(--border);
+}
+
+.usageFill {
+  height: 100%;
+  background: var(--fg);
+  transition: width 160ms linear;
+}
+
+.usageLabel {
+  font-family: var(--font-mono);
+  font-size: 0.8rem;
+  white-space: nowrap;
+}
+
+.drop,
+.dropStatic {
+  border: 1px dashed var(--border);
+  padding: 28px 16px;
+  text-align: center;
+  margin-bottom: 16px;
+}
+
+.drop {
+  cursor: pointer;
+}
+
+.dropOver {
+  background: var(--fg);
+  color: var(--bg);
+}
+
+.dropText {
+  font-family: var(--font-mono);
+  font-size: 0.9rem;
+}
+
+.dropStatic a {
+  color: inherit;
+}
+
+.error {
+  font-family: var(--font-mono);
+  font-size: 0.85rem;
+  border: 1px solid var(--border);
+  padding: 10px 12px;
+  margin-bottom: 16px;
+  word-break: break-word;
+}
+
+.files {
+  list-style: none;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.empty {
+  font-family: var(--font-dot);
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  padding: 24px;
+  text-align: center;
+  border: 1px solid var(--border);
+}
+
+.row {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  border: 1px solid var(--border);
+  padding: 10px 12px;
+}
+
+.name {
+  font-family: var(--font-mono);
+  font-size: 0.9rem;
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  text-decoration: none;
+}
+
+.name:hover {
+  text-decoration: underline;
+}
+
+.meta {
+  font-size: 0.8rem;
+  opacity: 0.8;
+  white-space: nowrap;
+}
+
+.by {
+  font-family: var(--font-dot);
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  max-width: 180px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.actions {
+  display: flex;
+  gap: 6px;
+}
+
+.action {
+  font-family: var(--font-mono);
+  font-size: 0.9rem;
+  line-height: 1.4;
+  border: 1px solid var(--border);
+  padding: 2px 8px;
+  text-decoration: none;
+}
+
+.action:hover {
+  background: var(--fg);
+  color: var(--bg);
+}
+
+@media (max-width: 768px) {
+  .fs {
+    padding: 24px 16px 40px;
+  }
+
+  .title {
+    font-size: 1.5rem;
+  }
+
+  .row {
+    flex-wrap: wrap;
+  }
+
+  .name {
+    flex-basis: 100%;
+  }
+
+  .by {
+    max-width: 120px;
+  }
+}

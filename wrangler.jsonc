@@ -1,12 +1,19 @@
 {
   "$schema": "node_modules/wrangler/config-schema.json",
   "name": "cedrikewers-com",
+  "main": "worker/index.ts",
   "compatibility_date": "2026-12-01",
   "assets": {
     "directory": "./dist",
+    "binding": "ASSETS",
     // Client-side routing: serve index.html for unknown paths.
-    "not_found_handling": "single-page-application"
+    "not_found_handling": "single-page-application",
+    // Only API paths invoke the Worker script; assets stay edge-fast.
+    "run_worker_first": ["/fileshare/api/*"]
   },
+  "services": [
+    { "binding": "FILESHARE", "service": "cedrikewers-fileshare" }
+  ],
   "routes": [
     { "pattern": "www.cedrikewers.com", "custom_domain": true }
   ]

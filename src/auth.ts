@@ -41,8 +41,8 @@ export function refreshSession(): Promise<AuthUser | null> {
   return pending;
 }
 
-export function loginUrl(): string {
-  return `${AUTH_ORIGIN}/?redirect_uri=${encodeURIComponent(window.location.origin + "/")}`;
+export function loginUrl(returnPath = "/"): string {
+  return `${AUTH_ORIGIN}/?redirect_uri=${encodeURIComponent(window.location.origin + returnPath)}`;
 }
 
 export function accountUrl(): string {
