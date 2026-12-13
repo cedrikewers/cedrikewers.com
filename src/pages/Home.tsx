@@ -2,7 +2,7 @@ import styles from "./Home.module.css";
 
 // To show your profile picture: drop a file into /public (e.g. public/profile.jpg)
 // and set PROFILE_PHOTO to its path, e.g. "/profile.jpg".
-const PROFILE_PHOTO = "/public/me.jpg";
+const PROFILE_PHOTO = "/me.jpg";
 
 export default function Home() {
   return (
