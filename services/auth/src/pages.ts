@@ -211,6 +211,8 @@ document.getElementById('elsewhere').addEventListener('click', function(){ use('
 export function consentPage(o: {
   agent: string;
   vouchedBy?: string;
+  /** Our own app on a phone rather than somebody's agent. */
+  ours?: boolean;
   app: string;
   email: string;
   allows: string[];
@@ -219,19 +221,20 @@ export function consentPage(o: {
   sealed: string;
 }): string {
   return (
-    HEAD("connect an agent") +
+    HEAD(o.ours ? "sign in to an app" : "connect an agent") +
     `
 <main class="box">
-  <h1>connect an agent</h1>
+  <h1>${o.ours ? "sign in to an app" : "connect an agent"}</h1>
   <p class="accent">${esc(o.email)}</p>
-  <p><b>${esc(o.agent)}</b> wants to use <b>${esc(o.app)}</b> on your behalf. It could:</p>
+  <p><b>${esc(o.agent)}</b> ${o.ours ? "wants to sign in with your account. It can:" : `wants to use <b>${esc(o.app)}</b> on your behalf. It could:`}</p>
   <ul class="plain">${o.allows.map((a) => `<li>${esc(a)}</li>`).join("")}</ul>
-  <p>${o.vouchedBy ? `It is described by <b>${esc(o.vouchedBy)}</b>.` : "It chose this name itself; nobody has checked it."}
+  <p>${o.ours ? "Allow this only if you just opened the app on this phone yourself.</p>" : `${o.vouchedBy ? `It is described by <b>${esc(o.vouchedBy)}</b>.` : "It chose this name itself; nobody has checked it."}
     Afterwards you go to <b>${esc(o.goesTo)}</b>${o.local ? ", a program on this computer" : ""}.</p>
-  <p>Allow this only if you just started connecting it yourself.</p>
+  <p>Allow this only if you just started connecting it yourself.</p>`}
   <button type="button" id="allow" class="main">allow</button>
   <button type="button" id="deny">don't allow</button>
   <p id="msg" class="msg" role="status"></p>
+  <p id="back" hidden><a>Back to the app</a></p>
   <p class="foot">You can disconnect it at any time on your <a href="/account">account page</a>. Not you? <button type="button" id="switch" class="link">Use another account</button></p>
 </main>
 <script>
@@ -242,7 +245,9 @@ async function decide(allow){
   try {
     var out = await api('/oauth/decide', { request: ${js(o.sealed)}, allow: allow });
     window.location.replace(out.redirect);
-    msg(allow ? 'Connected. You can close this page if it stays open.' : 'Not connected. You can close this page.');
+    msg(${js(o.ours ? "Done." : "")} || (allow ? 'Connected. You can close this page if it stays open.' : 'Not connected. You can close this page.'));
+    // Some browsers only open an app when a link is tapped.
+    if (${js(!!o.ours)}) { var b = document.getElementById('back'); b.firstChild.href = out.redirect; b.hidden = false; }
   } catch(err){ msg(err.message); buttons.forEach(function(b){ b.disabled = false; }); }
 }
 document.getElementById('allow').addEventListener('click', function(){ decide(true); });
@@ -266,7 +271,7 @@ export function accountPage(): string {
   <h2>passkeys</h2>
   <ul id="passkeys"></ul>
   <button id="add-passkey" type="button">add a passkey</button>
-  <h2>connected agents</h2>
+  <h2>connected agents and apps</h2>
   <ul id="agents"></ul>
   <h2>sessions</h2>
   <ul id="sessions"></ul>
@@ -296,7 +301,7 @@ async function load(){
       pk.appendChild(li);
     });
     var ag = document.getElementById('agents'); ag.innerHTML = '';
-    if (!data.agents.length) ag.appendChild(el('li', 'None. Agents you allow to work for you appear here.'));
+    if (!data.agents.length) ag.appendChild(el('li', 'None. Agents you allow to work for you and apps on your phone appear here.'));
     data.agents.forEach(function(a){
       var li = el('li');
       var left = el('div');

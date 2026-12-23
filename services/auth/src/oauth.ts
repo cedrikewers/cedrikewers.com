@@ -23,6 +23,8 @@ export interface Client {
   redirectUris: string[];
   /** Host that vouches for the client by serving its metadata document. */
   host?: string;
+  /** One of our own apps, entered by a migration. */
+  ours?: boolean;
 }
 interface AuthRequest {
   uid: string;
@@ -63,7 +65,7 @@ export async function metadata(env: Env): Promise<Response> {
       revocation_endpoint_auth_methods_supported: ["none"],
       client_id_metadata_document_supported: true,
       authorization_response_iss_parameter_supported: true,
-      scopes_supported: rows.results.flatMap((r) => Object.keys(JSON.parse(r.scopes))),
+      scopes_supported: [...new Set(rows.results.flatMap((r) => Object.keys(JSON.parse(r.scopes))))],
       protected_resources: rows.results.map((r) => r.resource),
     },
     200,
@@ -88,8 +90,12 @@ export function validRedirect(s: unknown): s is string {
   return !!u && (u.protocol === "https:" || isLoopback(u)) && !u.hash && !u.username && !u.password && (s as string).length <= 2000;
 }
 
-/** Exact match, except that programs on the user's own computer may pick any free port (RFC 8252, 7.3). */
-export function redirectAllowed(registered: string[], given: string): boolean {
+/**
+ * Exact match, except that programs on the user's own computer may pick any free port (RFC 8252, 7.3).
+ * Only our own apps may use a scheme of their own; those are not registered but entered by a migration.
+ */
+export function redirectAllowed(registered: string[], given: string, ours = false): boolean {
+  if (ours) return registered.includes(given);
   if (!validRedirect(given)) return false;
   if (registered.includes(given)) return true;
   const g = new URL(given);
@@ -139,10 +145,10 @@ async function readDocument(url: URL): Promise<unknown> {
 
 export async function findClient(env: Env, id: string, throttle: () => Promise<boolean>): Promise<Client | null> {
   const url = documentUrl(env, id);
-  const row = await env.DB.prepare("SELECT name, redirect_uris, refresh_after FROM oauth_clients WHERE client_id = ?")
+  const row = await env.DB.prepare("SELECT name, redirect_uris, refresh_after, ours FROM oauth_clients WHERE client_id = ?")
     .bind(id)
-    .first<{ name: string; redirect_uris: string; refresh_after: string | null }>();
-  const known = row && { id, name: row.name, redirectUris: JSON.parse(row.redirect_uris) as string[], host: url?.hostname };
+    .first<{ name: string; redirect_uris: string; refresh_after: string | null; ours: number }>();
+  const known = row && { id, name: row.name, redirectUris: JSON.parse(row.redirect_uris) as string[], host: url?.hostname, ours: !url && row.ours === 1 };
   if (!url) return known;
   if (known && row.refresh_after && !isExpired(row.refresh_after)) return known;
   if (!(await throttle())) return null;
@@ -222,7 +228,7 @@ export async function authorize(env: Env, req: Request, throttle: () => Promise<
   const redirectUri = q.get("redirect_uri") ?? "";
   const client = clientId ? await findClient(env, clientId, throttle) : null;
   if (!client) return page(messagePage("unknown agent", "The program that sent you here is not registered, or its description could not be read. Try to connect it again."), 400);
-  if (!redirectAllowed(client.redirectUris, redirectUri)) {
+  if (!redirectAllowed(client.redirectUris, redirectUri, client.ours)) {
     return page(messagePage("wrong address", "The program that sent you here asked to go back to an address it has not registered."), 400);
   }
 
@@ -258,6 +264,7 @@ export async function authorize(env: Env, req: Request, throttle: () => Promise<
     consentPage({
       agent: client.name,
       vouchedBy: client.host,
+      ours: client.ours,
       app: resource.name,
       email: ctx.user.email,
       allows: scopes.map((s) => known[s]),
@@ -273,9 +280,9 @@ export async function decide(env: Env, req: Request): Promise<Response> {
   if (req.headers.get("origin") !== env.ISSUER) return json({ error: "not allowed" }, 403);
   const body = (await req.json().catch(() => null)) as { request?: unknown; allow?: unknown } | null;
   const r = typeof body?.request === "string" ? await unseal<AuthRequest>(env, "consent", body.request) : null;
-  if (!r) return json({ error: "This request has expired. Connect the agent again." }, 400);
+  if (!r) return json({ error: "This request has expired. Start again where you came from." }, 400);
   const ctx = await sessionFromCookie(env, req);
-  if (!ctx || ctx.user.id !== r.uid) return json({ error: "You are signed in differently now. Connect the agent again." }, 403);
+  if (!ctx || ctx.user.id !== r.uid) return json({ error: "You are signed in differently now. Start again where you came from." }, 403);
   if (body?.allow !== true) {
     return json({ redirect: answer(env, r.redirectUri, r.state, { error: "access_denied", error_description: "The user said no" }) });
   }
