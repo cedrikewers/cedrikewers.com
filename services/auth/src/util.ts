@@ -75,3 +75,18 @@ export function json(data: unknown, status = 200, headers: Record<string, string
     headers: { "content-type": "application/json; charset=utf-8", "cache-control": "no-store", ...headers },
   });
 }
+
+export function esc(s: string): string {
+  return s.replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
+}
+
+/** "Firefox on Linux, Vienna, AT": enough for someone to recognise their own request. */
+export function describeClient(req: Request): string {
+  const ua = req.headers.get("user-agent") ?? "";
+  const browser = /Edg\//.test(ua) ? "Edge" : /OPR\//.test(ua) ? "Opera" : /Firefox\/|FxiOS/.test(ua) ? "Firefox"
+    : /Chrome\/|CriOS/.test(ua) ? "Chrome" : /Safari\//.test(ua) ? "Safari" : "Unknown browser";
+  const os = /iPhone|iPad/.test(ua) ? "iOS" : /Android/.test(ua) ? "Android" : /Mac OS X/.test(ua) ? "macOS"
+    : /Windows/.test(ua) ? "Windows" : /Linux|X11/.test(ua) ? "Linux" : "";
+  const { city, country } = (req.cf ?? {}) as { city?: string; country?: string };
+  return [os ? `${browser} on ${os}` : browser, city, country].filter(Boolean).join(", ").slice(0, 200);
+}

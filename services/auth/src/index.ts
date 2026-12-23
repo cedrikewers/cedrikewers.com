@@ -1,7 +1,8 @@
-import { makeChallengeToken, readChallengeToken } from "./challenge";
+import { makeChallengeToken, readChallengeToken, secretMac } from "./challenge";
 import { bearer, jwks, verifyAccessToken } from "./jwt";
 import { magicLoginEmail, sendMail, verifyEmail } from "./mail";
-import { accountPage, loginPage, messagePage } from "./pages";
+import * as oauth from "./oauth";
+import { accountPage, linkPage, loginPage, messagePage } from "./pages";
 import {
   clearSessionCookies,
   createSession,
@@ -15,6 +16,7 @@ import {
 } from "./session";
 import {
   clientIp,
+  describeClient,
   inSeconds,
   isExpired,
   json,
@@ -22,6 +24,7 @@ import {
   parseCookies,
   randomToken,
   sha256hex,
+  timingSafeEqual,
 } from "./util";
 import {
   authenticationOptions,
@@ -33,6 +36,10 @@ import type { AuthenticationResponseJSON, RegistrationResponseJSON } from "@simp
 
 const MAGIC_TTL_S = 900;
 const CODE_TTL_S = 60;
+const LOGIN_CODE_TTL_S = 600;
+const LOGIN_CODE_ATTEMPTS = 5;
+/** Remembers which browser asked for a link, so the page behind it can offer the right thing first. */
+const BROWSER_COOKIE = "cew_req";
 
 function html(body: string, status = 200, headers: Record<string, string> = {}): Response {
   return new Response(body, {
@@ -130,6 +137,38 @@ async function requireUser(
   return { id: ctx.user.id, email: ctx.user.email, email_verified: Boolean(ctx.user.email_verified) };
 }
 
+interface EmailToken {
+  user_id: string;
+  email: string;
+  disabled: number;
+  redirect_uri: string | null;
+  expires_at: string;
+  used_at: string | null;
+  created_at: string;
+  browser_hash: string | null;
+  requested_from: string | null;
+}
+
+async function emailToken(env: Env, token: string): Promise<EmailToken | null> {
+  const row = await env.DB.prepare(
+    "SELECT t.*, u.email, u.disabled FROM email_tokens t JOIN users u ON u.id = t.user_id WHERE t.token_hash = ?",
+  )
+    .bind(await sha256hex(token))
+    .first<EmailToken>();
+  return !row || row.used_at || isExpired(row.expires_at) ? null : row;
+}
+
+/** Signs this browser in and says where to go next. */
+async function signIn(env: Env, req: Request, userId: string, redirectUri: string | null | undefined): Promise<Response> {
+  const user = await env.DB.prepare("SELECT id, email, email_verified, disabled FROM users WHERE id = ?")
+    .bind(userId)
+    .first<SessionUser>();
+  if (!user || user.disabled) return json({ error: "account disabled" }, 403);
+  const session = await createSession(env, req, user);
+  const target = (await safeRedirect(env, redirectUri)) ?? env.SITE_URL + "/";
+  return withCookies(json({ ok: true, redirect: target }), sessionCookies(env, session.accessToken, session.refreshToken, user));
+}
+
 async function readBody<T>(req: Request): Promise<T | null> {
   try {
     return (await req.json()) as T;
@@ -148,6 +187,21 @@ export default {
       for (const [k, v] of Object.entries(baseHeaders)) r.headers.set(k, v);
       return r;
     };
+
+    if (oauth.PUBLIC_PATHS.includes(path) && method === "OPTIONS") {
+      // Called by agents that run in a browser; no cookies involved.
+      return respond(
+        new Response(null, {
+          status: 204,
+          headers: {
+            "access-control-allow-origin": "*",
+            "access-control-allow-methods": "GET, POST, OPTIONS",
+            "access-control-allow-headers": "content-type, mcp-protocol-version",
+            "access-control-max-age": "86400",
+          },
+        }),
+      );
+    }
 
     if (method === "OPTIONS") {
       const origin = allowedOrigin(env, req);
@@ -207,30 +261,72 @@ export default {
         return respond(html(accountPage()));
       }
 
-      // ---- magic link consumption ----
+      // ---- OAuth for agents (Model Context Protocol) ----
+      const oauthThrottle = () => throttle(env, `oauthip:${clientIp(req)}`, 30, 900);
+      if (method === "GET" && path === "/.well-known/oauth-authorization-server") return respond(await oauth.metadata(env));
+      if (method === "GET" && path === "/oauth/authorize") return respond(await oauth.authorize(env, req, oauthThrottle));
+      if (method === "POST" && path === "/oauth/decide") return respond(await oauth.decide(env, req));
+      if (method === "POST" && path === "/oauth/token") return respond(await oauth.token(env, req));
+      if (method === "POST" && path === "/oauth/register") return respond(await oauth.register(env, req, oauthThrottle));
+      if (method === "POST" && path === "/oauth/revoke") return respond(await oauth.revoke(env, req));
+      if (method === "POST" && path === "/oauth/introspect") return respond(await oauth.introspect(env, req));
+
+      // ---- page behind an emailed link: opening it changes nothing yet ----
       if (method === "GET" && path === "/magic") {
-        const token = url.searchParams.get("token");
-        if (!token) return respond(html(messagePage("invalid link", "This sign-in link is malformed."), 400));
-        const hash = await sha256hex(token);
-        const row = await env.DB.prepare("SELECT * FROM email_tokens WHERE token_hash = ?")
-          .bind(hash)
-          .first<{ user_id: string; purpose: string; redirect_uri: string | null; expires_at: string; used_at: string | null }>();
-        if (!row || row.used_at || isExpired(row.expires_at)) {
-          return respond(html(messagePage("link expired", "This sign-in link was already used or has expired. Request a new one."), 410));
+        const token = url.searchParams.get("token") ?? "";
+        const row = token ? await emailToken(env, token) : null;
+        if (!row) {
+          return respond(html(messagePage("link expired", "This link was already used or has expired. Request a new one."), 410));
         }
-        await env.DB.prepare("UPDATE email_tokens SET used_at = ? WHERE token_hash = ?").bind(nowISO(), hash).run();
-        if (row.purpose === "verify") {
-          await env.DB.prepare("UPDATE users SET email_verified = 1 WHERE id = ?").bind(row.user_id).run();
+        if (row.disabled) return respond(html(messagePage("account disabled", "Contact the site owner."), 403));
+        const browser = parseCookies(req)[BROWSER_COOKIE];
+        const same = Boolean(browser && row.browser_hash && timingSafeEqual(await sha256hex(browser), row.browser_hash));
+        return respond(html(linkPage({ token, email: row.email, same, from: row.requested_from ?? "an unknown device", at: row.created_at })));
+      }
+      // ---- what to do with the link: sign in here, or get a code to type elsewhere ----
+      if (method === "POST" && path === "/api/magic/use") {
+        if (req.headers.get("origin") !== env.ISSUER) return respond(json({ error: "not allowed" }, 403));
+        const body = await readBody<{ token?: unknown; for?: unknown }>(req);
+        const token = typeof body?.token === "string" ? body.token : "";
+        const row = token ? await emailToken(env, token) : null;
+        if (!row || row.disabled) return respond(json({ error: "This link was already used or has expired. Request a new one." }, 410));
+        if (body?.for !== "here" && body?.for !== "elsewhere") return respond(json({ error: "invalid request" }, 400));
+        const claimed = await env.DB.prepare("UPDATE email_tokens SET used_at = ? WHERE token_hash = ? AND used_at IS NULL")
+          .bind(nowISO(), await sha256hex(token))
+          .run();
+        if (!claimed.meta.changes) return respond(json({ error: "This link was already used. Request a new one." }, 410));
+        // Either way the mailbox is theirs.
+        await env.DB.prepare("UPDATE users SET email_verified = 1 WHERE id = ?").bind(row.user_id).run();
+        if (body.for === "here") return respond(await signIn(env, req, row.user_id, row.redirect_uri));
+
+        const code = String(crypto.getRandomValues(new Uint32Array(1))[0] % 1_000_000).padStart(6, "0");
+        await env.DB.prepare(
+          "INSERT INTO login_codes (user_id, code_mac, expires_at) VALUES (?1, ?2, ?3) ON CONFLICT (user_id) DO UPDATE SET code_mac = ?2, expires_at = ?3, attempts = 0",
+        )
+          .bind(row.user_id, await secretMac(env, "login-code", `${row.user_id}:${code}`), inSeconds(LOGIN_CODE_TTL_S))
+          .run();
+        return respond(json({ ok: true, code, expires_in: LOGIN_CODE_TTL_S }));
+      }
+      // ---- the code, typed on the device that wants to sign in ----
+      if (method === "POST" && path === "/api/code") {
+        if (req.headers.get("origin") !== env.ISSUER) return respond(json({ error: "not allowed" }, 403));
+        const body = await readBody<{ email?: unknown; code?: unknown; redirect_uri?: unknown }>(req);
+        const email = typeof body?.email === "string" ? body.email.trim().toLowerCase() : "";
+        const code = typeof body?.code === "string" ? body.code.replace(/\D/g, "") : "";
+        if (!email || code.length !== 6) return respond(json({ error: "Enter the 6 digits of the code." }, 400));
+        if (!(await throttle(env, `code:${email}`, 15, 900)) || !(await throttle(env, `codeip:${clientIp(req)}`, 30, 900))) {
+          return respond(json({ error: "Too many attempts, try again later." }, 429));
         }
-        const user = await env.DB.prepare("SELECT id, email, email_verified, disabled FROM users WHERE id = ?")
-          .bind(row.user_id)
-          .first<SessionUser>();
-        if (!user || user.disabled) return respond(html(messagePage("account disabled", "Contact the site owner."), 403));
-        const session = await createSession(env, req, user);
-        const target = (await safeRedirect(env, row.redirect_uri)) ?? env.SITE_URL + "/";
-        return respond(
-          withCookies(redirect(target), sessionCookies(env, session.accessToken, session.refreshToken, user)),
-        );
+        // Counted before it is compared, so parallel guesses do not get more tries.
+        const row = await env.DB.prepare(
+          "UPDATE login_codes SET attempts = attempts + 1 WHERE user_id = (SELECT id FROM users WHERE email = ? AND disabled = 0) AND attempts < ? AND expires_at > ? RETURNING user_id, code_mac",
+        )
+          .bind(email, LOGIN_CODE_ATTEMPTS, nowISO())
+          .first<{ user_id: string; code_mac: string }>();
+        const right = row && timingSafeEqual(row.code_mac, await secretMac(env, "login-code", `${row.user_id}:${code}`));
+        const used = right ? await env.DB.prepare("DELETE FROM login_codes WHERE user_id = ? AND code_mac = ?").bind(row.user_id, row.code_mac).run() : null;
+        if (!row || !used?.meta.changes) return respond(json({ error: "That code is not right or has expired." }, 401));
+        return respond(await signIn(env, req, row.user_id, typeof body?.redirect_uri === "string" ? body.redirect_uri : null));
       }
 
       // ---- request magic link (signup or login) ----
@@ -251,17 +347,18 @@ export default {
           await env.DB.prepare("INSERT INTO users (id, email) VALUES (?, ?)").bind(id, email).run();
           user = { id, email, email_verified: 0, disabled: 0 };
         }
+        let browser = parseCookies(req)[BROWSER_COOKIE];
         if (!user.disabled) {
           const token = randomToken(32);
           const hash = await sha256hex(token);
           const purpose = user.email_verified ? "login" : "verify";
+          browser ??= randomToken(16);
           await env.DB.prepare(
-            "INSERT INTO email_tokens (token_hash, user_id, purpose, redirect_uri, expires_at) VALUES (?, ?, ?, ?, ?)",
+            "INSERT INTO email_tokens (token_hash, user_id, purpose, redirect_uri, expires_at, browser_hash, requested_from) VALUES (?, ?, ?, ?, ?, ?, ?)",
           )
-            .bind(hash, user.id, purpose, redirectUri, inSeconds(MAGIC_TTL_S))
+            .bind(hash, user.id, purpose, redirectUri, inSeconds(MAGIC_TTL_S), await sha256hex(browser), describeClient(req))
             .run();
-          let link = `${env.ISSUER}/magic?token=${encodeURIComponent(token)}`;
-          if (redirectUri) link += `&redirect=${encodeURIComponent(redirectUri)}`;
+          const link = `${env.ISSUER}/magic?token=${encodeURIComponent(token)}`;
           const mail = purpose === "verify" ? verifyEmail(email, link) : magicLoginEmail(email, link);
           try {
             await sendMail(env, mail);
@@ -271,7 +368,12 @@ export default {
           }
         }
         // Same response whether or not the account exists (no enumeration).
-        return respond(json({ ok: true }, 200, cors(env, req)));
+        browser ??= randomToken(16);
+        return respond(
+          withCookies(json({ ok: true }, 200, cors(env, req)), [
+            `${BROWSER_COOKIE}=${browser}; Path=/; HttpOnly; Secure; SameSite=Lax; Max-Age=${MAGIC_TTL_S}`,
+          ]),
+        );
       }
 
       // ---- session refresh / logout ----
@@ -431,6 +533,7 @@ export default {
           json({
             user: { email: ctx.user.email, email_verified: Boolean(ctx.user.email_verified) },
             passkeys: passkeys.results ?? [],
+            agents: await oauth.connections(env, ctx.user.id),
             sessions: (sessions.results ?? []).map((s) => ({ ...s, current: s.id === ctx.session.id })),
           }),
         );
@@ -440,6 +543,14 @@ export default {
         if (!ctx) return respond(json({ error: "unauthorized" }, 401));
         const id = decodeURIComponent(path.slice("/api/passkeys/".length));
         await env.DB.prepare("DELETE FROM passkeys WHERE id = ? AND user_id = ?").bind(id, ctx.user.id).run();
+        return respond(json({ ok: true }));
+      }
+      if (method === "DELETE" && path.startsWith("/api/agents/")) {
+        const ctx = await sessionFromCookie(env, req);
+        if (!ctx) return respond(json({ error: "unauthorized" }, 401));
+        await env.DB.prepare("DELETE FROM oauth_grants WHERE id = ? AND user_id = ?")
+          .bind(decodeURIComponent(path.slice("/api/agents/".length)), ctx.user.id)
+          .run();
         return respond(json({ ok: true }));
       }
       if (method === "POST" && /^\/api\/sessions\/[^/]+\/revoke$/.test(path)) {

@@ -25,6 +25,23 @@ async function mac(env: Env, data: string): Promise<string> {
   return b64url(new Uint8Array(sig));
 }
 
+/** Keyed digest of a short secret, useless without AUTH_SECRET even if the database leaks. */
+export const secretMac = (env: Env, use: string, value: string): Promise<string> => mac(env, `${use}:${value}`);
+
+/** Signed, expiring envelope for data that travels through the browser and has to come back unchanged. */
+export async function seal(env: Env, purpose: string, data: object, ttlS: number): Promise<string> {
+  const body = b64url(enc.encode(JSON.stringify({ data, exp: Math.floor(Date.now() / 1000) + ttlS })));
+  return `${body}.${await mac(env, `${purpose}:${body}`)}`;
+}
+
+export async function unseal<T>(env: Env, purpose: string, sealed: string): Promise<T | null> {
+  const [body, signature, extra] = sealed.split(".");
+  if (!body || !signature || extra !== undefined) return null;
+  if (!timingSafeEqual(signature, await mac(env, `${purpose}:${body}`))) return null;
+  const { data, exp } = JSON.parse(new TextDecoder().decode(b64urlDecode(body))) as { data: T; exp: number };
+  return exp > Math.floor(Date.now() / 1000) ? data : null;
+}
+
 /** Stateless, signed WebAuthn challenge carrier (avoids a DB round-trip). */
 export async function makeChallengeToken(env: Env, data: ChallengeData): Promise<string> {
   const payload = { ...data, exp: Math.floor(Date.now() / 1000) + CHALLENGE_TTL_S };

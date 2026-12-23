@@ -22,7 +22,7 @@ function layout(heading: string, body: string, link: string, cta: string): strin
       </p>
       <p style="font-size:12px;line-height:1.6;color:#333333;margin:0;">If the button does not work, copy this link into your browser:<br>
         <span style="word-break:break-all;">${link}</span></p>
-      <p style="font-size:12px;color:#333333;margin:24px 0 0;">This link expires in 15 minutes. If you did not request it, ignore this email.</p>
+      <p style="font-size:12px;color:#333333;margin:24px 0 0;">The link works once, within 15 minutes. Opening it does not sign anyone in yet: you choose to sign in there, or get a 6-digit code to type on another device. If you did not request it, ignore this email.</p>
     </div>
   </body>
 </html>`;
@@ -34,11 +34,11 @@ export function verifyEmail(to: string, link: string) {
     subject: "Verify your email — cedrikewers.com",
     html: layout(
       "verify your email",
-      "Welcome! Click the link below to confirm this address and finish creating your account for cedrikewers.com",
+      "Welcome! Open the link below to confirm this address and finish creating your account for cedrikewers.com. You can sign in right there, or get a code for another device.",
       link,
-      "verify email",
+      "continue",
     ),
-    text: `Verify your email for cedrikewers.com\n\nOpen this link within the next 15 minutes:\n${link}\n\nIf you did not request it, ignore this email.`,
+    text: `Verify your email for cedrikewers.com\n\nOpen this link within the next 15 minutes, then sign in there or get a 6-digit code for another device:\n${link}\n\nIf you did not request it, ignore this email.`,
   };
 }
 
@@ -48,10 +48,10 @@ export function magicLoginEmail(to: string, link: string) {
     subject: "Your sign-in link — cedrikewers.com",
     html: layout(
       "sign in",
-      "Click the link below to sign into cedrikewers.com",
+      "Open the link below to sign into cedrikewers.com, on this device or with a 6-digit code on another one.",
       link,
-      "sign in",
+      "continue",
     ),
-    text: `Sign in to cedrikewers.com\n\nOpen this link within the next 15 minutes:\n${link}\n\nIf you did not request it, ignore this email.`,
+    text: `Sign in to cedrikewers.com\n\nOpen this link within the next 15 minutes, then sign in there or get a 6-digit code for another device:\n${link}\n\nIf you did not request it, ignore this email.`,
   };
 }

@@ -1,4 +1,8 @@
-/** Hosted login + account pages. Vanilla JS, same visual language as the site. */
+/** Hosted login, link, consent and account pages. Vanilla JS, same visual language as the site. */
+import { esc } from "./util";
+
+/** A value inside an inline script, where "</script>" would end it early. */
+const js = (v: unknown): string => JSON.stringify(v).replace(/</g, "\\u003c");
 
 const STYLE = `
 :root { --bg:#000; --fg:#fff; --border:#fff;
@@ -30,6 +34,21 @@ li { border:1px solid var(--border); padding:12px; margin-bottom:8px; display:fl
   justify-content:space-between; align-items:center; gap:12px; font-size:.85rem; }
 li .meta { font-family:var(--mono); font-size:.75rem; opacity:.75; }
 a { color:inherit; }
+[hidden] { display:none !important; }
+p { font-size:.9rem; line-height:1.55; margin-bottom:16px; }
+p.accent { font-size:.95rem; margin-bottom:24px; word-break:break-word; }
+p.foot { font-size:.8rem; margin:20px 0 0; }
+p.msg { margin:16px 0 0; }
+button + button { margin-top:12px; }
+button.main { background:var(--fg); color:var(--bg); }
+button.main:hover { background:none; color:var(--fg); }
+button.link { width:auto; border:0; padding:4px 0; text-decoration:underline; font-size:.8rem; }
+button.link:hover { background:none; color:var(--fg); }
+input.code { font-size:1.6rem; letter-spacing:.35em; text-align:center; padding:12px 0 12px .35em; }
+.digits { font-family:var(--mono); font-size:2.6rem; font-weight:700; letter-spacing:.12em; text-align:center;
+  border:1px solid var(--border); padding:20px 0; margin-bottom:16px; user-select:all; }
+.box ul.plain { margin-bottom:16px; }
+.box ul.plain li { border:0; border-left:1px solid var(--border); padding:2px 0 2px 12px; font-size:.9rem; }
 :focus-visible { outline:1px solid var(--fg); outline-offset:2px; }
 `;
 
@@ -64,36 +83,56 @@ export function loginPage(redirectUri: string): string {
   <p class="accent">i don't do passwords</p>
   <button id="passkey" type="button">sign in with passkey</button>
   <div class="sep"><span>or</span></div>
+  <form id="code-form" hidden>
+    <p>We sent a link to <b id="sent-to"></b>. Open it on any device. If that is another device, it can show you a code to enter here.</p>
+    <label for="code">6-digit code</label>
+    <input id="code" class="code" name="code" inputmode="numeric" autocomplete="one-time-code" maxlength="7" placeholder="000000">
+    <button type="submit" class="main">sign in with code</button>
+    <button type="button" id="restart" class="link">use another email, or send a new link</button>
+  </form>
   <form id="magic-form">
     <label for="email">email</label>
     <input id="email" name="email" type="email" required placeholder="you@example.com" autocomplete="username webauthn">
     <button type="submit">send sign-in link</button>
+    <button type="button" id="have-code" class="link">I already have a code</button>
   </form>
   <p id="msg" class="msg" role="status"></p>
-  <p class="foot">New here? Enter your email to create a new account.</p>
+  <p class="foot" id="new-here">New here? Enter your email to create a new account.</p>
 </main>
 <script>
-var REDIRECT = ${JSON.stringify(redirectUri)};
+var REDIRECT = ${js(redirectUri)};
 ${B64}
+var $ = function(id){ return document.getElementById(id); };
 var magicBtn = document.querySelector('#magic-form button[type="submit"]');
-document.getElementById('magic-form').addEventListener('submit', async function(e){
+function step(code){
+  $('magic-form').hidden = code; $('new-here').hidden = code; $('code-form').hidden = !code; msg('');
+  if (code) { $('sent-to').textContent = $('email').value.trim(); $('code').value = ''; $('code').focus(); }
+}
+$('magic-form').addEventListener('submit', async function(e){
   e.preventDefault();
   if (magicBtn.disabled) return;
-  var email = document.getElementById('email').value.trim();
-  magicBtn.disabled = true;
-  magicBtn.textContent = 'sending…';
-  msg('');
+  magicBtn.disabled = true; magicBtn.textContent = 'sending…'; msg('');
   try {
-    await api('/api/magic', { email: email, redirect_uri: REDIRECT });
-    magicBtn.textContent = 'link sent ✓';
-    msg('Check your inbox — a sign-in link was sent to ' + email + '. It expires in 15 minutes.');
-    setTimeout(function(){ magicBtn.disabled = false; magicBtn.textContent = 'send again'; }, 30000);
-  } catch(err){
-    magicBtn.disabled = false;
-    magicBtn.textContent = 'send sign-in link';
-    msg(err.message);
-  }
+    await api('/api/magic', { email: $('email').value.trim(), redirect_uri: REDIRECT });
+    step(true);
+  } catch(err){ msg(err.message); }
+  magicBtn.disabled = false; magicBtn.textContent = 'send sign-in link';
 });
+$('have-code').addEventListener('click', function(){ if ($('email').reportValidity()) step(true); });
+$('restart').addEventListener('click', function(){ step(false); });
+var trying = false;
+async function tryCode(){
+  var code = $('code').value.replace(/\\D/g, '');
+  if (trying) return;
+  if (code.length !== 6) return msg('Enter the 6 digits of the code.');
+  trying = true; msg('checking…');
+  try {
+    var out = await api('/api/code', { email: $('email').value.trim(), code: code, redirect_uri: REDIRECT });
+    window.location.href = out.redirect;
+  } catch(err){ trying = false; $('code').select(); msg(err.message); }
+}
+$('code-form').addEventListener('submit', function(e){ e.preventDefault(); tryCode(); });
+$('code').addEventListener('input', function(){ if ($('code').value.replace(/\\D/g, '').length === 6) tryCode(); });
 document.getElementById('passkey').addEventListener('click', async function(){
   try {
     var opts = await api('/api/passkey/login/options', {});
@@ -123,6 +162,100 @@ document.getElementById('passkey').addEventListener('click', async function(){
   );
 }
 
+/** Behind an emailed link. The likelier choice comes first: here if this browser asked, else a code. */
+export function linkPage(o: { token: string; email: string; same: boolean; from: string; at: string }): string {
+  const here = `<button type="button" id="here"${o.same ? ' class="main"' : ""}>sign in on this device</button>`;
+  const code = `<button type="button" id="elsewhere"${o.same ? "" : ' class="main"'}>show a 6-digit code</button>`;
+  return (
+    HEAD("sign in") +
+    `
+<main class="box">
+  <h1>sign in</h1>
+  <p class="accent">${esc(o.email)}</p>
+  <div id="choose">
+    <p>${o.same ? "You asked for this link in this browser." : `This link was requested on another device or browser: <b>${esc(o.from)}</b>.`} <span id="at"></span></p>
+    <p>${o.same ? "Sign in here, or get a code to sign in on another device." : "Get a code to type there, or sign in on this device instead."}</p>
+    ${o.same ? here + "\n    " + code : code + "\n    " + here}
+    <p class="foot">Did not ask for this? Close the page. Nobody is signed in until you choose.</p>
+  </div>
+  <div id="show" hidden>
+    <p>Enter this code on the sign-in page of the other device:</p>
+    <p class="digits" id="digits"></p>
+    <p>It works once, for 10 minutes, together with ${esc(o.email)}.</p>
+    <p class="foot">Only type it on auth.cedrikewers.com. Anyone who asks you for it wants to get into your account.</p>
+  </div>
+  <p id="msg" class="msg" role="status"></p>
+</main>
+<script>
+${B64}
+document.getElementById('at').textContent = '(' + new Date(${js(o.at)}).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) + ')';
+async function use(how){
+  var buttons = document.querySelectorAll('#choose button');
+  buttons.forEach(function(b){ b.disabled = true; });
+  try {
+    var out = await api('/api/magic/use', { token: ${js(o.token)}, 'for': how });
+    if (out.redirect) { window.location.replace(out.redirect); return; }
+    document.getElementById('digits').textContent = out.code.slice(0, 3) + ' ' + out.code.slice(3);
+    document.getElementById('choose').hidden = true;
+    document.getElementById('show').hidden = false;
+  } catch(err){ msg(err.message); buttons.forEach(function(b){ b.disabled = false; }); }
+}
+document.getElementById('here').addEventListener('click', function(){ use('here'); });
+document.getElementById('elsewhere').addEventListener('click', function(){ use('elsewhere'); });
+</script>
+</body>
+</html>`
+  );
+}
+
+export function consentPage(o: {
+  agent: string;
+  vouchedBy?: string;
+  app: string;
+  email: string;
+  allows: string[];
+  goesTo: string;
+  local: boolean;
+  sealed: string;
+}): string {
+  return (
+    HEAD("connect an agent") +
+    `
+<main class="box">
+  <h1>connect an agent</h1>
+  <p class="accent">${esc(o.email)}</p>
+  <p><b>${esc(o.agent)}</b> wants to use <b>${esc(o.app)}</b> on your behalf. It could:</p>
+  <ul class="plain">${o.allows.map((a) => `<li>${esc(a)}</li>`).join("")}</ul>
+  <p>${o.vouchedBy ? `It is described by <b>${esc(o.vouchedBy)}</b>.` : "It chose this name itself; nobody has checked it."}
+    Afterwards you go to <b>${esc(o.goesTo)}</b>${o.local ? ", a program on this computer" : ""}.</p>
+  <p>Allow this only if you just started connecting it yourself.</p>
+  <button type="button" id="allow" class="main">allow</button>
+  <button type="button" id="deny">don't allow</button>
+  <p id="msg" class="msg" role="status"></p>
+  <p class="foot">You can disconnect it at any time on your <a href="/account">account page</a>. Not you? <button type="button" id="switch" class="link">Use another account</button></p>
+</main>
+<script>
+${B64}
+async function decide(allow){
+  var buttons = document.querySelectorAll('button');
+  buttons.forEach(function(b){ b.disabled = true; });
+  try {
+    var out = await api('/oauth/decide', { request: ${js(o.sealed)}, allow: allow });
+    window.location.replace(out.redirect);
+    msg(allow ? 'Connected. You can close this page if it stays open.' : 'Not connected. You can close this page.');
+  } catch(err){ msg(err.message); buttons.forEach(function(b){ b.disabled = false; }); }
+}
+document.getElementById('allow').addEventListener('click', function(){ decide(true); });
+document.getElementById('deny').addEventListener('click', function(){ decide(false); });
+document.getElementById('switch').addEventListener('click', async function(){
+  try { await api('/api/logout', {}); window.location.reload(); } catch(err){ msg(err.message); }
+});
+</script>
+</body>
+</html>`
+  );
+}
+
 export function accountPage(): string {
   return (
     HEAD("account") +
@@ -133,6 +266,8 @@ export function accountPage(): string {
   <h2>passkeys</h2>
   <ul id="passkeys"></ul>
   <button id="add-passkey" type="button">add a passkey</button>
+  <h2>connected agents</h2>
+  <ul id="agents"></ul>
   <h2>sessions</h2>
   <ul id="sessions"></ul>
   <h2>&nbsp;</h2>
@@ -159,6 +294,19 @@ async function load(){
       del.addEventListener('click', async function(){ try { await api('/api/passkeys/' + encodeURIComponent(k.id), null, 'DELETE'); load(); } catch(e){ msg(e.message); } });
       li.appendChild(del);
       pk.appendChild(li);
+    });
+    var ag = document.getElementById('agents'); ag.innerHTML = '';
+    if (!data.agents.length) ag.appendChild(el('li', 'None. Agents you allow to work for you appear here.'));
+    data.agents.forEach(function(a){
+      var li = el('li');
+      var left = el('div');
+      left.appendChild(el('div', a.name + ' → ' + a.app + (a.read_only ? ' (read only)' : '')));
+      left.appendChild(el('div', 'connected ' + a.created_at.slice(0,10) + (a.last_used_at ? ' · last used ' + a.last_used_at.slice(0,10) : ''), 'meta'));
+      li.appendChild(left);
+      var off = el('button', 'disconnect', 'small'); off.type='button';
+      off.addEventListener('click', async function(){ try { await api('/api/agents/' + a.id, null, 'DELETE'); load(); } catch(e){ msg(e.message); } });
+      li.appendChild(off);
+      ag.appendChild(li);
     });
     var ss = document.getElementById('sessions'); ss.innerHTML = '';
     data.sessions.forEach(function(s){
